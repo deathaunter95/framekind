@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Anime Pallet Town — New Year 2027 (HD-2D v4)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; background: #060914; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; color: #eef2ff;
+  }
+  #wrap { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+  canvas#screen { display: block; box-shadow: 0 24px 80px rgba(0,0,0,0.8); }
+  body.headless #hud, body.headless #controls, body.headless #hint { display: none !important; }
+  body.headless canvas#screen { width: 1080px !important; height: 1920px !important; box-shadow: none !important; }
+  #hud { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 10; }
+  .btn {
+    background: rgba(16, 22, 46, 0.90); border: 2px solid #7fa0e8; color: #f4f7ff;
+    padding: 6px 11px; font-size: 12px; font-weight: 700; border-radius: 6px; cursor: pointer;
+    box-shadow: 0 3px 0 #070912;
+  }
+  .btn:hover { background: #263464; border-color: #ffd966; }
+  #controls {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    width: min(94vw, 440px); display: flex; justify-content: space-between; align-items: flex-end;
+    z-index: 10; pointer-events: none;
+  }
+  #dpad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; pointer-events: auto; opacity: 0.85; }
+  #dpad button { background: rgba(16, 22, 46, 0.86); border: 2px solid #7fa0e8; color: #fff; border-radius: 8px; font-size: 16px; font-weight: 900; cursor: pointer; }
+  #abtn { pointer-events: auto; width: 66px; height: 66px; border-radius: 50%; background: #d93f4a; border: 3px solid #ffe08a; color: #fff; font-size: 20px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 0 #6e151d; }
+  #hint { position: fixed; bottom: 4px; left: 50%; transform: translateX(-50%); font-size: 11px; color: rgba(220,232,255,0.65); white-space: nowrap; z-index: 9; }
+</style>
+<script src="assets/assets_inline.js"></script>
+</head>
+<body>
+<div id="wrap"><canvas id="screen" width="1080" height="1920"></canvas></div>
+<div id="hud">
+  <button class="btn" id="btnFw">Fireworks!</button>
+  <button class="btn" id="btnAudio">Sound: Off</button>
+  <button class="btn" id="btnReplay">Replay Cutscene</button>
+</div>
+<div id="controls">
+  <div id="dpad">
+    <div></div><button data-dir="up" aria-label="Up">▲</button><div></div>
+    <button data-dir="left" aria-label="Left">◄</button><div></div><button data-dir="right" aria-label="Right">►</button>
+    <div></div><button data-dir="down" aria-label="Down">▼</button><div></div>
+  </div>
+  <button id="abtn" aria-label="Talk">A</button>
+</div>
+<div id="hint">WASD / Arrows to walk · Space / A / Click anyone to talk (17 friends!)</div>
+
+<script>
+(() => {
+'use strict';
+
+const HEADLESS = new URLSearchParams(location.search).has('headless');
+if (HEADLESS) document.body.classList.add('headless');
+
+const W = 1080, H = 1920;
+const OUT = '#18142e';
+
+const disp = document.getElementById('screen');
+const ctx = disp.getContext('2d', { alpha: false });
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function hash2(x, y) {
+  let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+  n = (n ^ (n >>> 13)) | 0;
+  n = Math.imul(n, 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+// =========================================================================
+// CRISP 5x7 PIXEL BITMAP FONT
+// =========================================================================
+const FONT5 = {
+  'A':['01110','10001','10001','11111','10001','10001','10001'],
+  'B':['11110','10001','10001','11110','10001','10001','11110'],
+  'C':['01111','10000','10000','10000','10000','10000','01111'],
+  'D':['11110','10001','10001','10001','10001','10001','11110'],
+  'E':['11111','10000','10000','11110','10000','10000','11111'],
+  'F':['11111','10000','10000','11110','10000','10000','10000'],
+  'G':['01111','10000','10000','10011','10001','10001','01111'],
+  'H':['10001','10001','10001','11111','10001','10001','10001'],
+  'I':['01110','00100','00100','00100','00100','00100','01110'],
+  'J':['00111','00010','00010','00010','10010','10010','01100'],
+  'K':['10001','10010','10100','11000','10100','10010','10001'],
+  'L':['10000','10000','10000','10000','10000','10000','11111'],
+  'M':['10001','11011','10101','10101','10001','10001','10001'],
+  'N':['10001','11001','10101','10011','10001','10001','10001'],
+  'O':['01110','10001','10001','10001','10001','10001','01110'],
+  'P':['11110','10001','10001','11110','10000','10000','10000'],
+  'Q':['01110','10001','10001','10001','10101','10010','01101'],
+  'R':['11110','10001','10001','11110','10100','10010','10001'],
+  'S':['01111','10000','10000','01110','00001','00001','11110'],
+  'T':['11111','00100','00100','00100','00100','00100','00100'],
+  'U':['10001','10001','10001','10001','10001','10001','01110'],
+  'V':['10001','10001','10001','10001','10001','01010','00100'],
+  'W':['10001','10001','10001','10101','10101','11011','10001'],
+  'X':['10001','10001','01010','00100','01010','10001','10001'],
+  'Y':['10001','10001','01010','00100','00100','00100','00100'],
+  'Z':['11111','00001','00010','00100','01000','10000','11111'],
+  'a':['00000','00000','01110','00001','01111','10001','01111'],
+  'b':['10000','10000','11110','10001','10001','10001','11110'],
+  'c':['00000','00000','01111','10000','10000','10000','01111'],
+  'd':['00001','00001','01111','10001','10001','10001','01111'],
+  'e':['00000','00000','01110','10001','11111','10000','01111'],
+  'f':['00110','01001','01000','11100','01000','01000','01000'],
+  'g':['00000','00000','01111','10001','01111','00001','01110'],
+  'h':['10000','10000','11110','10001','10001','10001','10001'],
+  'i':['00100','00000','01100','00100','00100','00100','01110'],
+  'j':['00010','00000','00110','00010','00010','10010','01100'],
+  'k':['10000','10000','10010','10100','11000','10100','10010'],
+  'l':['01100','00100','00100','00100','00100','00100','01110'],
+  'm':['00000','00000','11010','10101','10101','10001','10001'],
+  'n':['00000','00000','11110','10001','10001','10001','10001'],
+  'o':['00000','00000','01110','10001','10001','10001','01110'],
+  'p':['00000','00000','11110','10001','11110','10000','10000'],
+  'q':['00000','00000','01111','10001','01111','00001','00001'],
+  'r':['00000','00000','10110','11001','10000','10000','10000'],
+  's':['00000','00000','01111','10000','01110','00001','11110'],
+  't':['01000','01000','11100','01000','01000','01001','00110'],
+  'u':['00000','00000','10001','10001','10001','10011','01101'],
+  'v':['00000','00000','10001','10001','10001','01010','00100'],
+  'w':['00000','00000','10001','10001','10101','11011','10001'],
+  'x':['00000','00000','10001','01010','00100','01010','10001'],
+  'y':['00000','00000','10001','10001','01111','00001','01110'],
+  'z':['00000','00000','11111','00010','00100','01000','11111'],
+  '0':['01110','10001','10011','10101','11001','10001','01110'],
+  '1':['00100','01100','00100','00100','00100','00100','01110'],
+  '2':['01110','10001','00001','00110','01000','10000','11111'],
+  '3':['11110','00001','00001','01110','00001','00001','11110'],
+  '4':['00010','00110','01010','10010','11111','00010','00010'],
+  '5':['11111','10000','11110','00001','00001','10001','01110'],
+  '6':['01110','10000','10000','11110','10001','10001','01110'],
+  '7':['11111','00001','00010','00100','01000','01000','01000'],
+  '8':['01110','10001','10001','01110','10001','10001','01110'],
+  '9':['01110','10001','10001','01111','00001','00001','01110'],
+  '.':['00000','00000','00000','00000','00000','01100','01100'],
+  ',':['00000','00000','00000','00000','00100','00100','01000'],
+  '!':['00100','00100','00100','00100','00100','00000','00100'],
+  '?':['01110','10001','00001','00110','00100','00000','00100'],
+  "'":['00100','00100','01000','00000','00000','00000','00000'],
+  ':':['00000','00100','00100','00000','00100','00100','00000'],
+  '-':['00000','00000','00000','11111','00000','00000','00000'],
+  '(':['00010','00100','01000','01000','01000','00100','00010'],
+  ')':['01000','00100','00010','00010','00010','00100','01000'],
+  ' ':['00000','00000','00000','00000','00000','00000','00000'],
+  '▶':['10000','11000','11100','11110','11100','11000','10000'],
+  '▼':['00000','11111','01110','00100','00000','00000','00000'],
+  '♥':['01010','11111','11111','11111','01110','00100','00000'],
+};
+const isNarrow = ch => 'il.,!\':() '.includes(ch);
+function measureTextPx(str, sc = 4, tr = 1) {
+  let w = 0;
+  for (let i = 0; i < str.length; i++) w += ((isNarrow(str[i]) ? 3 : 5) + tr) * sc;
+  return Math.max(0, w - tr * sc);
+}
+function drawTextPx(c, str, x, y, col, shCol = null, sc = 4, tr = 1) {
+  let cx = x | 0; const cy = y | 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i], glyph = FONT5[ch] || FONT5[ch.toUpperCase()] || FONT5[' '];
+    const n = isNarrow(ch), ox = n ? -1 : 0, cw = n ? 3 : 5;
+    if (shCol) {
+      c.fillStyle = shCol;
+      for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++) if (glyph[r][k] === '1') {
+        c.fillRect(cx + (k + ox) * sc + sc, cy + r * sc + sc, sc, sc);
+        c.fillRect(cx + (k + ox) * sc + sc, cy + r * sc, sc, sc);
+      }
+    }
+    c.fillStyle = col;
+    for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++) if (glyph[r][k] === '1') c.fillRect(cx + (k + ox) * sc, cy + r * sc, sc, sc);
+    cx += (cw + tr) * sc;
+  }
+}
+function drawYearSky(c, yearStr, cx, topY, fiery) {
+  const sc = 10, tr = 2, startX = Math.round(cx - measureTextPx(yearStr, sc, tr) / 2);
+  const rowCols = fiery
+    ? ['#fffce0', '#fff08a', '#ffd24d', '#ff9d2e', '#ff7024', '#e64224', '#c92a2a']
+    : ['#d8e6f8', '#b8cde8', '#98b4d8', '#7d9bc4', '#6380ab', '#4b6590', '#384d73'];
+  let x = startX;
+  for (const ch of yearStr) {
+    const g = FONT5[ch]; c.fillStyle = fiery ? '#240b1c' : '#11162c';
+    for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++) if (g[r][k] === '1') c.fillRect(x + k * sc - 4, topY + r * sc - 4, sc + 8, sc + 8);
+    x += (5 + tr) * sc;
+  }
+  x = startX;
+  for (const ch of yearStr) {
+    const g = FONT5[ch];
+    for (let r = 0; r < 7; r++) { c.fillStyle = rowCols[r]; for (let k = 0; k < 5; k++) if (g[r][k] === '1') c.fillRect(x + k * sc, topY + r * sc, sc, sc); }
+    x += (5 + tr) * sc;
+  }
+}
+
+// =========================================================================
+// ASSETS & WAYPOINT MOTION ENGINE (VELOCITY-LOCKED FACING, ZERO MOONWALK!)
+// =========================================================================
+const IMGS = {};
+function loadImg(uri) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = uri; }); }
+
+function samplePath(keys, t) {
+  if (t <= keys[0][0]) return { x: keys[0][1], y: keys[0][2], vx: 0, vy: 0, moving: false, alpha: keys[0][3] ?? 1 };
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (t >= a[0] && t <= b[0]) {
+      const dt = Math.max(0.0001, b[0] - a[0]);
+      const f = (t - a[0]) / dt;
+      const vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt;
+      return {
+        x: lerp(a[1], b[1], f), y: lerp(a[2], b[2], f),
+        vx, vy, moving: Math.hypot(vx, vy) > 0.008,
+        alpha: lerp(a[3] ?? 1, b[3] ?? 1, f),
+      };
+    }
+  }
+  const last = keys[keys.length - 1];
+  return { x: last[1], y: last[2], vx: 0, vy: 0, moving: false, alpha: last[3] ?? 1 };
+}
+
+// All 18 cast choreography definitions!
+const CAST = [
+  { id: 'charmander', x: 0.185, y: 0.495, sc: 1.00 },
+  { id: 'naruto',     x: 0.265, y: 0.488, sc: 1.00 },
+  { id: 'sasuke',     x: 0.415, y: 0.468, sc: 1.00 },
+  { id: 'luffy',      x: 0.595, y: 0.488, sc: 1.00 },
+  { id: 'chopper',    x: 0.695, y: 0.492, sc: 0.96 },
+  { id: 'goku',       x: 0.835, y: 0.485, sc: 1.00 },
+  { id: 'red',        x: 0.512, y: 0.495, sc: 1.02 },
+  { id: 'pikachu',    x: 0.468, y: 0.535, sc: 0.96 },
+  { id: 'gojo',       x: 0.495, y: 0.606, sc: 1.00 },
+  { id: 'snorlax',    x: 0.243, y: 0.600, sc: 1.00 },
+  { id: 'bulbasaur',  x: 0.215, y: 0.628, sc: 0.98 },
+  { id: 'zoro',       x: 0.400, y: 0.600, sc: 1.00 },
+  { id: 'saitama',    x: 0.680, y: 0.532, sc: 0.92 },
+  { id: 'levi',       x: 0.760, y: 0.530, sc: 0.92 },
+  { id: 'tanjiro',    x: 0.580, y: 0.722, sc: 0.96 },
+  { id: 'nezuko',     x: 0.690, y: 0.726, sc: 0.94 },
+  { id: 'pochita',    x: 0.524, y: 0.730, sc: 0.92 },
+];
+
+const REEL_PATHS = {
+  // Naruto ducks right out from under Ichiraku's noren curtains!
+  naruto: [
+    [0.00, 0.246, 0.432, 0.0], [0.22, 0.246, 0.436, 0.85], [0.52, 0.248, 0.456, 1.0],
+    [1.65, 0.268, 0.490, 1.0], [10.4, 0.268, 0.490, 1.0], [11.6, 0.292, 0.486, 1.0],
+    [21.0, 0.292, 0.486, 1.0],
+  ],
+  // Luffy emerges right beside Naruto, then trots eagerly across to meet Chopper!
+  luffy: [
+    [0.00, 0.304, 0.432, 0.0], [0.38, 0.304, 0.436, 0.85], [0.72, 0.312, 0.458, 1.0],
+    [1.82, 0.340, 0.494, 1.0], [4.80, 0.340, 0.494, 1.0], [6.30, 0.465, 0.496, 1.0],
+    [7.75, 0.598, 0.488, 1.0], [21.0, 0.598, 0.488, 1.0],
+  ],
+  // Zoro paces confusedly left/right beside PALLET sign before stopping!
+  zoro: [
+    [0.00, 0.388, 0.600, 1.0], [1.90, 0.422, 0.600, 1.0], [3.60, 0.392, 0.602, 1.0],
+    [5.35, 0.402, 0.600, 1.0], [21.0, 0.402, 0.600, 1.0],
+  ],
+  // Chopper bounces excitedly to meet Luffy!
+  chopper: [
+    [0.00, 0.708, 0.492, 1.0], [4.80, 0.708, 0.492, 1.0], [5.95, 0.668, 0.494, 1.0],
+    [7.00, 0.692, 0.492, 1.0], [7.85, 0.668, 0.490, 1.0], [21.0, 0.668, 0.490, 1.0],
+  ],
+  // Sasuke cool short patrol beside Ichiraku
+  sasuke: [
+    [0.00, 0.408, 0.468, 1.0], [3.20, 0.436, 0.468, 1.0], [6.80, 0.410, 0.468, 1.0],
+    [11.2, 0.428, 0.468, 1.0], [21.0, 0.428, 0.468, 1.0],
+  ],
+  // Tanjiro & Nezuko stroll warmly side-by-side ABOVE the IG-safe dialogue box!
+  tanjiro: [
+    [0.00, 0.566, 0.722, 1.0], [6.80, 0.566, 0.722, 1.0], [9.40, 0.608, 0.722, 1.0],
+    [21.0, 0.608, 0.722, 1.0],
+  ],
+  nezuko: [
+    [0.00, 0.698, 0.726, 1.0], [6.80, 0.698, 0.726, 1.0], [9.40, 0.668, 0.724, 1.0],
+    [21.0, 0.668, 0.724, 1.0],
+  ],
+  // Levi patrols smoothly along the Capsule Corp rooftop balcony!
+  levi: [
+    [0.00, 0.728, 0.534, 1.0], [4.50, 0.782, 0.534, 1.0], [9.00, 0.726, 0.534, 1.0],
+    [14.0, 0.780, 0.534, 1.0], [21.0, 0.752, 0.534, 1.0],
+  ],
+  // Pochita cheerful patrol cleanly LEFT of Tanjiro & ABOVE dialogue box (by = 1422 -> 0.740)!
+  pochita: [
+    [0.00, 0.506, 0.730, 1.0], [3.50, 0.540, 0.730, 1.0], [7.00, 0.506, 0.730, 1.0],
+    [11.0, 0.538, 0.730, 1.0], [15.0, 0.512, 0.730, 1.0], [21.0, 0.524, 0.730, 1.0],
+  ],
+};
+
+const NPC_LINES = {
+  zoro:       ['ZORO: I am definitely', 'not lost.'],
+  naruto:     ['NARUTO: Ichiraku ramen is', 'the best! Believe it!'],
+  sasuke:     ['SASUKE: Hmph. Happy New', "Year. Don't slow down."],
+  luffy:      ['LUFFY: Ramen was awesome!', 'Meat next, right?!'],
+  chopper:    ['CHOPPER: Calling me cute', "won't work! (Okay maybe)"],
+  goku:       ['GOKU: 2027 looks strong!', "Let's power up!!"],
+  gojo:       ['GOJO: Relax. 2027 is', "weak. You've already won."],
+  tanjiro:    ['TANJIRO: Stay warm and', 'keep your blade sharp!'],
+  nezuko:     ['NEZUKO: Mmm-hmm! (Happy', 'New Year 2027!)'],
+  saitama:    ['SAITAMA: Only came for', 'Ichiraku 50% off ramen.'],
+  levi:       ['LEVI: Nice view up here.', 'Clean your room first.'],
+  pochita:    ['POCHITA: Vrrrm! Let us', 'chase big dreams!'],
+  pikachu:    ['PIKACHU: Pika-Pika!', 'Happy New Year 2027!'],
+  snorlax:    ['SNORLAX: Zzz... wake me', 'for the snacks...'],
+  bulbasaur:  ['BULBASAUR: Fresh roots', 'for a fresh 2027!'],
+  charmander: ['CHARMANDER: Keeping the', 'ramen lanterns toasty!'],
+  magikarp:   ['MAGIKARP: Splash! 2027', 'is my Gyarados year.'],
+};
+
+const RIVER_POLY = [
+  [0.015, 0.700], [0.126, 0.748], [0.164, 0.780], [0.221, 0.810],
+  [0.268, 0.850], [0.270, 0.900], [0.260, 0.950], [0.250, 1.000],
+  [0.610, 1.000], [0.500, 0.950], [0.481, 0.900], [0.495, 0.850],
+  [0.472, 0.810], [0.354, 0.780], [0.353, 0.748], [0.312, 0.718],
+  [0.220, 0.690], [0.015, 0.690],
+];
+
+// 21.00s Firework Schedule (IG-safe sky positions y=148..208, big transform hit at 12.15s!)
+const FW_SCHEDULE = [
+  [8.95,  9.28,  220, 178, 'cyan',    0.92], // soft 2026 prelude
+  [9.25,  9.62,  845, 176, 'gold',    0.90],
+  [11.82, 12.15, 540, 178, 'gold',    1.42], // HUGE 2026 -> 2027 FLIP STARBURST!
+  [11.95, 12.28, 225, 172, 'emerald', 1.22],
+  [12.08, 12.42, 855, 170, 'cyan',    1.24],
+  [12.75, 13.18, 250, 182, 'gold',    1.12],
+  [13.45, 13.88, 830, 178, 'purple',  1.16],
+  [14.30, 14.72, 210, 158, 'red',     1.08],
+  [15.20, 15.65, 865, 162, 'orange',  1.10],
+  [16.25, 16.70, 245, 175, 'cyan',    1.14],
+  [17.25, 17.70, 840, 172, 'pink',    1.12],
+  [18.40, 18.85, 220, 172, 'emerald', 1.15],
+  [18.52, 18.96, 855, 172, 'gold',    1.18],
+  [19.35, 19.80, 540, 132, 'gold',    1.10],
+];
+const FW_PALS = {
+  gold: ['#fffce0', '#ffe45c', '#ff9d2e', '#d95814'],
+  emerald: ['#e6fff2', '#6effa6', '#22d97b', '#0d8254'],
+  cyan: ['#e8ffff', '#70f7ff', '#2ea8ff', '#1b50c4'],
+  red: ['#ffe6ea', '#ff6472', '#f0293d', '#99182c'],
+  purple: ['#fae8ff', '#d682ff', '#9b42f5', '#521b9c'],
+  orange: ['#fff0d1', '#ff9d3b', '#f45d1f', '#b82d12'],
+  pink: ['#fff0f7', '#ff99cc', '#ff54a8', '#b02a6c'],
+};
+const FW_RGB = {
+  gold: '255,205,80', emerald: '80,255,160', cyan: '80,235,255',
+  red: '255,90,100', purple: '210,110,255', orange: '255,155,60', pink: '255,120,190',
+};
+const PETALS = Array.from({ length: 42 }, (_, i) => ({
+  x0: hash2(i, 41) * W, y0: hash2(i, 73) * H,
+  vx: -42 - hash2(i, 11) * 36, vy: 56 + hash2(i, 19) * 62, sw: hash2(i, 53) * 6.28,
+  col: i % 5 === 0 ? 'rgba(255,232,140,' : (i % 4 === 0 ? 'rgba(155,245,255,' : 'rgba(255,160,204,'),
+  r: i % 6 === 0 ? 5 : 3,
+}));
+
+function bloomDot(x, y, r, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${rgb},${a.toFixed(3)})`);
+  g.addColorStop(0.45, `rgba(${rgb},${(a * 0.34).toFixed(3)})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+function drawSparkStar(x, y, sz, coreCol, glowRgb) {
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  bloomDot(x, y, sz * 3.8, glowRgb, 0.52); ctx.restore();
+  ctx.fillStyle = coreCol;
+  ctx.fillRect(Math.round(x - sz), Math.round(y - 1.5), sz * 2, 3);
+  ctx.fillRect(Math.round(x - 1.5), Math.round(y - sz), 3, sz * 2);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(x - 2), Math.round(y - 2), 4, 4);
+}
+
+function drawSnowPuff(x, y, t, phase) {
+  const p = (t * 2.6 + phase) % 1;
+  ctx.fillStyle = `rgba(225,238,255,${((1 - p) * 0.58).toFixed(2)})`;
+  ctx.beginPath(); ctx.arc(x - p * 12, y - p * 10, 4 + p * 6, 0, Math.PI * 2); ctx.fill();
+}
+
+// Goku's EPIC punchy DBZ Golden Ki flame aura + bold double ground shockwave + rising rocks!
+function drawGokuPowerUp(x, y, t, intensity) {
+  if (intensity <= 0.02) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  bloomDot(x, y - 56, 150 * intensity, '255,204,48', 0.56 * intensity);
+  ctx.restore();
+
+  // Bold double expanding golden shockwave rings!
+  for (let i = 0; i < 2; i++) {
+    const p = (t * 2.1 + i * 0.5) % 1;
+    ctx.strokeStyle = i === 0
+      ? `rgba(255,235,88,${((1 - p) * 0.95 * intensity).toFixed(2)})`
+      : `rgba(255,168,28,${((1 - p) * 0.85 * intensity).toFixed(2)})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 26 + p * 60, 8 + p * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Sharp jagged roaring Super Saiyan flame spikes!
+  const cols = ['#ff7b00', '#ffd81f', '#fffde0'];
+  for (let layer = 0; layer < 3; layer++) {
+    ctx.fillStyle = cols[layer];
+    ctx.globalAlpha = (layer === 0 ? 0.82 : layer === 1 ? 0.90 : 0.95) * intensity;
+    const hw = (50 - layer * 11) * intensity;
+    const hgt = (146 - layer * 26) * intensity;
+    for (let k = -3; k <= 3; k++) {
+      const fx = x + k * (hw / 3.2);
+      const flick = Math.sin(t * 28 + k * 2.3 + layer) * 18 * intensity;
+      const tipY = y - hgt + Math.abs(k) * 15 + flick;
+      ctx.beginPath();
+      ctx.moveTo(fx - 15, y - 4);
+      ctx.lineTo(fx + Math.sin(t * 20 + k) * 7, tipY);
+      ctx.lineTo(fx + 15, y - 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // Crisp electric golden lightning arcs + rising pebbles!
+  if (Math.sin(t * 22) > 0.1) {
+    ctx.strokeStyle = '#fff599'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x - 36, y - 22); ctx.lineTo(x - 24, y - 58); ctx.lineTo(x - 42, y - 82);
+    ctx.moveTo(x + 38, y - 34); ctx.lineTo(x + 26, y - 70); ctx.lineTo(x + 44, y - 96);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 8; i++) {
+    const p = (t * 1.6 + i * 0.13) % 1;
+    const px0 = x + Math.sin(i * 2.1) * 50;
+    const py0 = y - p * 130;
+    ctx.fillStyle = i % 2 === 0 ? '#fff699' : '#c8d8f5';
+    ctx.fillRect(Math.round(px0), Math.round(py0), 6, 6);
+  }
+}
+
+function collectActiveFw(t, extra = []) {
+  const out = [];
+  for (const [lt, bt, bx, by, tag, sc] of (extra.length ? FW_SCHEDULE.concat(extra) : FW_SCHEDULE)) {
+    const age = t - bt;
+    if (t >= lt && age < 1.95) out.push({ lt, bt, bx, by, tag, sc, age, pal: FW_PALS[tag] || FW_PALS.gold });
+  }
+  return out;
+}
+
+function drawFireworks(t, active) {
+  for (const fw of active) {
+    const { lt, bt, bx, by, sc, age, pal } = fw;
+    if (t < bt) {
+      const p = (t - lt) / Math.max(0.05, bt - lt), ry = lerp(225, by, 1 - (1 - p) * (1 - p));
+      ctx.fillStyle = pal[0]; ctx.fillRect(bx - 3, ry - 6, 6, 12); ctx.fillStyle = pal[1]; ctx.fillRect(bx - 2, ry + 6, 4, 18); continue;
+    }
+    const norm = age / 1.95;
+    if (age < 0.14) { ctx.globalAlpha = (1 - age / 0.14) * 0.55; ctx.fillStyle = pal[0]; ctx.beginPath(); ctx.arc(bx, by, 18 * sc, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+    for (let i = 0; i < 26; i++) {
+      const ang = (i / 26) * Math.PI * 2 + (bx % 7) * 0.11, spd = (92 + (i % 3) * 28) * sc;
+      for (let k = 0; k < 6; k++) {
+        const sa = age - k * 0.045; if (sa < 0) continue;
+        const d = spd * (1 - Math.exp(-sa * 3.0)), gx = bx + Math.cos(ang) * d, gy = by + Math.sin(ang) * d + sa * sa * 44;
+        if (norm > 0.72 && ((i + Math.floor(t * 20)) % 2 === 0)) continue;
+        ctx.globalAlpha = clamp((1 - k * 0.15) * (1 - norm * 0.62), 0.15, 1);
+        ctx.fillStyle = pal[clamp(Math.floor(norm * 2.5 + k * 0.55), 0, 3)];
+        const sz = (k === 0 && age < 0.9) ? 6 : 4; ctx.fillRect(Math.round(gx), Math.round(gy), sz, sz);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawRiverOverlay(t, activeFw) {
+  ctx.save(); ctx.beginPath();
+  RIVER_POLY.forEach(([nx, ny], i) => { if (i === 0) ctx.moveTo(nx * W, ny * H); else ctx.lineTo(nx * W, ny * H); });
+  ctx.closePath(); ctx.clip();
+  for (let i = 0; i < 26; i++) {
+    const ry = (0.71 + ((i * 0.0115) % 0.28)) * H, rx = (0.28 + ((i * 0.07) % 0.22)) * W + Math.sin(t * 2.2 + i * 0.8) * 22;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(195,248,255,0.48)' : 'rgba(92,196,255,0.32)';
+    ctx.fillRect(Math.round(rx), Math.round(ry), 18 + (i % 3) * 8, 3);
+  }
+  for (const fw of activeFw) {
+    if (fw.age < 0 || fw.age > 1.55) continue;
+    const rx = lerp(0.28, 0.46, fw.bx / W) * W, fade = (1 - fw.age / 1.55) * 0.58;
+    for (let y = H * 0.72; y < H * 0.99; y += 16) {
+      if (hash2(Math.round(rx), Math.round(y) + Math.floor(t * 9)) > 0.70) continue;
+      ctx.globalAlpha = fade * (0.45 + 0.55 * hash2(Math.round(y), Math.round(rx)));
+      ctx.fillStyle = (Math.floor(y / 16) % 2 === 0) ? fw.pal[0] : fw.pal[1];
+      ctx.fillRect(Math.round(rx + Math.sin(t * 6 + y * 0.06) * 8 - 12), Math.round(y), 24 + (Math.round(y) % 14), 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  const mk = IMGS.magikarp;
+  if (mk) {
+    const cyc = (t * 0.65 + 0.2) % 1, leap = cyc < 0.42 ? Math.sin((cyc / 0.42) * Math.PI) * 38 : 0;
+    const mx = 0.260 * W, my = 0.765 * H, dw = mk.width * 0.95, dh = mk.height * 0.95, rw = 20 + ((t * 36) % 26);
+    ctx.fillStyle = 'rgba(232,250,255,0.75)';
+    ctx.fillRect(Math.round(mx - rw), Math.round(my + 6), 12, 4); ctx.fillRect(Math.round(mx + rw - 12), Math.round(my + 6), 12, 4);
+    ctx.drawImage(mk, Math.round(mx - dw / 2), Math.round(my - dh + 10 - leap + Math.sin(t * 4) * 4), Math.round(dw), Math.round(dh));
+  }
+}
+
+function drawEmote(x, y, glyph, col = '#ff4050') {
+  const bx = Math.round(x - 24), by = Math.round(y - 52);
+  ctx.fillStyle = 'rgba(6,10,24,0.5)'; ctx.fillRect(bx + 4, by + 4, 48, 44);
+  ctx.fillStyle = OUT; ctx.fillRect(bx, by, 48, 44); ctx.fillStyle = '#fff'; ctx.fillRect(bx + 4, by + 4, 40, 36);
+  ctx.fillStyle = OUT; ctx.fillRect(x - 8, by + 42, 16, 10); ctx.fillStyle = '#fff'; ctx.fillRect(x - 4, by + 39, 8, 9);
+  drawTextPx(ctx, glyph, Math.round(x - 8), by + 10, col, null, 4);
+}
+
+function drawDialogueBox(line1, line2, charCount, showArrow, inlineChoice = null, t = 0) {
+  // STRICT INSTAGRAM REELS & YT SHORTS SAFE ZONE:
+  // x: 36..928 (152px right clearance for Like/Comment/Share), y: 1422..1572 (348px bottom clearance!)
+  const bx = 36, by = 1422, bw = 892, bh = 150;
+  ctx.fillStyle = 'rgba(6, 10, 24, 0.74)';
+  ctx.fillRect(bx + 14, by + 10, bw - 14, bh); ctx.fillRect(bx + 8, by + 16, bw, bh - 14);
+  ctx.fillStyle = OUT; ctx.fillRect(bx + 8, by, bw - 16, bh); ctx.fillRect(bx, by + 8, bw, bh - 16);
+  ctx.fillStyle = '#4c88d9'; ctx.fillRect(bx + 8, by + 8, bw - 16, bh - 16);
+  ctx.fillStyle = '#a8d6ff'; ctx.fillRect(bx + 16, by + 16, bw - 32, bh - 32);
+  ctx.fillStyle = '#f8fbff'; ctx.fillRect(bx + 20, by + 20, bw - 40, bh - 40);
+  ctx.fillStyle = '#d6e5fa'; ctx.fillRect(bx + 20, by + bh - 28, bw - 40, 8);
+  let rem = Math.floor(charCount);
+  const s1 = line1.slice(0, Math.max(0, rem)); rem -= line1.length;
+  const s2 = line2 ? line2.slice(0, Math.max(0, rem)) : '';
+  drawTextPx(ctx, s1, bx + 40, by + 38, '#1a2038', '#c8d8f0', 4, 1);
+  if (s2) drawTextPx(ctx, s2, bx + 40, by + 88, '#1a2038', '#c8d8f0', 4, 1);
+  if (inlineChoice) {
+    const cx = bx + bw - 296, cy = by + 88;
+    drawTextPx(ctx, (inlineChoice.sel === 0 ? '▶' : ' ') + 'YES', cx, cy, inlineChoice.confirmed ? '#e63946' : '#1a2038', null, 4, 1);
+    drawTextPx(ctx, (inlineChoice.sel === 1 ? '▶' : ' ') + 'YES', cx + 132, cy, '#1a2038', null, 4, 1);
+  } else if (showArrow) {
+    const bounce = (Math.floor(t * 4.5) % 2) === 0 ? 0 : 6;
+    drawTextPx(ctx, '▼', bx + bw - 54, by + bh - 50 + bounce, '#e63946', null, 4);
+  }
+}
+
+// =========================================================================
+// MAIN 60FPS HD-2D COMPOSITOR (LIVING MOVEMENT + MICRO-STORIES!)
+// =========================================================================
+let interactiveState = null;
+
+function renderFrame(t, isInteractive = false) {
+  const transformed = isInteractive ? true : (t >= 12.15);
+  const celebrate = isInteractive ? interactiveState.celebrate : transformed;
+  const fwTime = isInteractive ? (12.0 + (t % 8.4)) : t;
+  const activeFw = collectActiveFw(fwTime, isInteractive ? interactiveState.extraFw : []);
+
+  ctx.drawImage(IMGS.town_hi, 0, 0, W, H);
+  drawFireworks(fwTime, activeFw);
+
+  // Sky Year: shows cooler '2026' (9.20..12.15s), starburst-flips into fiery '2027' on YES confirm!
+  if (isInteractive || t >= 9.20) {
+    const bobY = Math.round(Math.sin(t * 3.0) * 3);
+    const inFlash = !isInteractive && t >= 12.06 && t < 12.62;
+    drawYearSky(ctx, transformed ? '2027' : '2026', 540, 146 + bobY, transformed);
+    if (inFlash) {
+      const k = 1 - Math.abs(t - 12.20) / 0.42;
+      ctx.save(); ctx.globalCompositeOperation = 'screen';
+      bloomDot(540, 180, 260, '255,235,140', clamp(k, 0, 0.85));
+      ctx.restore();
+      ctx.strokeStyle = `rgba(255,248,180,${clamp(k, 0, 1).toFixed(2)})`;
+      ctx.lineWidth = 6;
+      const rr = (t - 12.06) * 360;
+      ctx.beginPath(); ctx.ellipse(540, 180, rr, rr * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  drawRiverOverlay(t, activeFw);
+
+  // Determine Goku Power-Up intensity (training reps 0..4.5s -> Golden Ki Power-Up 4.6..9.6s & 10.0..14.5s!)
+  const gokuPower = isInteractive
+    ? (0.55 + 0.35 * Math.sin(t * 2.2))
+    : Math.max(
+        smoothstep(4.55, 5.15, t) * (1 - smoothstep(9.20, 9.75, t)),
+        smoothstep(9.95, 10.50, t) * (1 - smoothstep(14.0, 14.7, t))
+      );
+
+  // Compute dynamic state for ALL 17 land characters!
+  const actors = CAST.map((base, idx) => {
+    let x = base.x * W, y = base.y * H, flip = false, moving = false, alpha = 1, tilt = 0, sqX = 1, sqY = 1, hop = 0;
+    const ph = idx * 1.37;
+
+    if (isInteractive) {
+      if (base.id === 'red') { x = interactiveState.player.x; y = interactiveState.player.y; flip = interactiveState.player.flip; moving = interactiveState.player.moving; }
+      else if (base.id === 'levi') { const tx = 0.752 + Math.sin(t * 0.75) * 0.032; flip = Math.cos(t * 0.75) > 0; x = tx * W; moving = true; }
+      else if (base.id === 'pikachu') { const ang = t * 1.8; x = (0.512 + Math.cos(ang) * 0.048) * W; y = (0.518 + Math.sin(ang) * 0.020) * H; flip = -Math.sin(ang) > 0; moving = true; }
+    } else {
+      if (REEL_PATHS[base.id]) {
+        const st = samplePath(REEL_PATHS[base.id], t);
+        x = st.x * W; y = st.y * H; moving = st.moving; alpha = st.alpha;
+        if (Math.abs(st.vx) > 0.008) flip = st.vx > 0;
+      } else if (base.id === 'pikachu') {
+        // Tight playful elliptical loop around Trainer Red (clears Gojo's head completely!)
+        const ang = t * 1.85;
+        x = (0.512 + Math.cos(ang) * 0.036) * W;
+        y = (0.506 + Math.sin(ang) * 0.011) * H;
+        flip = -Math.sin(ang) > 0;
+        moving = true;
+      } else if (base.id === 'red') {
+        flip = Math.sin(t * 1.85) < -0.1; // tracks Pikachu!
+      } else if (base.id === 'gojo') {
+        // Lazy figure-8 Infinity hover safely BELOW Pikachu's loop!
+        x = (0.495 + Math.sin(t * 1.1) * 0.016) * W;
+        y = (0.606 + Math.sin(t * 2.2) * 0.006) * H;
+      }
+    }
+
+    // Crisp Paper-Mario / Octopath walk-waddle bounce & squash!
+    if (moving) {
+      const cyc = Math.sin(t * 15.0 + ph);
+      hop = Math.abs(cyc) * 14;
+      tilt = cyc * 0.085;
+      sqY = 1 + (Math.abs(cyc) - 0.5) * 0.08;
+      sqX = 2 - sqY;
+    } else if (base.id === 'goku' && !isInteractive && t < 4.55) {
+      // Rhythmic martial-arts shadow-box training reps!
+      const rep = Math.sin(t * 10.5);
+      hop = Math.max(0, rep) * 16;
+      tilt = Math.sin(t * 5.25) * 0.14;
+      sqX = 1 + (rep < 0 ? 0.10 : -0.04);
+      sqY = 2 - sqX;
+    } else if (base.id === 'goku' && gokuPower > 0.1) {
+      // Vibrating Super Saiyan power-up stance!
+      x += Math.sin(t * 62) * 3.0 * gokuPower;
+      sqX = 1 + Math.sin(t * 18) * 0.04 * gokuPower;
+      sqY = 2 - sqX;
+    } else if (celebrate) {
+      hop = Math.abs(Math.sin(t * 7.2 + ph)) * (base.id === 'snorlax' ? 12 : 20);
+      tilt = Math.sin(t * 3.6 + ph) * 0.055;
+    } else {
+      const breathe = Math.sin(t * 3.2 + ph) * 0.025;
+      sqY = 1 + breathe; sqX = 2 - sqY;
+      if (base.id === 'charmander' || base.id === 'bulbasaur') hop = Math.max(0, Math.sin(t * 3.4 + ph) - 0.72) * 26;
+    }
+
+    const floatY = base.id === 'gojo' ? (10 + Math.sin(t * 2.9) * 8) : 0;
+    return { base, idx, x, y, flip, moving, alpha, tilt, sqX, sqY, hop, floatY };
+  }).sort((a, b) => a.y - b.y);
+
+  for (const a of actors) {
+    const { base, x, y, flip, moving, alpha, tilt, sqX, sqY, hop, floatY } = a;
+    const sp = IMGS[base.id];
+    if (!sp || alpha <= 0.02) continue;
+
+    const dw = sp.width * base.sc * sqX, dh = sp.height * base.sc * sqY;
+
+    // Goku golden aura BEHIND his sprite!
+    if (base.id === 'goku') drawGokuPowerUp(x, y, t, gokuPower);
+
+    // Snow-puff step particles while moving!
+    if (moving && alpha > 0.85 && base.id !== 'levi') drawSnowPuff(x, y, t, a.idx * 0.37);
+
+    // Grounded soft elliptical contact shadow
+    ctx.globalAlpha = alpha * 0.52;
+    ctx.fillStyle = '#0c1028';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, base.id === 'snorlax' ? 54 : 26, base.id === 'snorlax' ? 14 : 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Clip Naruto & Luffy neatly below Ichiraku's noren doorway (y >= 0.415*H) as they walk out!
+    ctx.save();
+    if ((base.id === 'naruto' || base.id === 'luffy') && !isInteractive && t < 1.35) {
+      ctx.beginPath(); ctx.rect(0, 0.415 * H, W, H); ctx.clip();
+    }
+    ctx.globalAlpha = alpha;
+    ctx.translate(Math.round(x), Math.round(y - hop - floatY));
+    ctx.rotate(tilt);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(sp, -dw / 2, -dh + 6, dw, dh);
+    ctx.restore();
+
+    // Goku training fist air-whoosh arcs!
+    if (base.id === 'goku' && !isInteractive && t < 4.55 && Math.sin(t * 10.5) > 0.35) {
+      const side = Math.sin(t * 5.25) >= 0 ? 1 : -1;
+      ctx.strokeStyle = 'rgba(255,250,210,0.82)'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(x + side * 34, y - 54 - hop, 16, -0.8, 1.1); ctx.stroke();
+    }
+
+    // Character VFX (star sparkles + Gojo Hollow Purple flash!)
+    if (base.id === 'snorlax' && !celebrate) {
+      const zp = (t * 0.8) % 1;
+      drawTextPx(ctx, 'Z', Math.round(x - 46 - zp * 14), Math.round(y - 104 - zp * 32), '#eef6ff', OUT, 4);
+    } else if (base.id === 'snorlax' && !isInteractive && t >= 12.15 && t < 13.8) {
+      drawEmote(x, y - 120 - hop, '!', '#ff4050');
+    } else if (base.id === 'pikachu' && ((t >= 6.8 && t < 8.4) || celebrate)) {
+      drawSparkStar(x + 28, y - 48 - hop, 7, '#fff570', '255,232,72');
+      drawSparkStar(x - 30, y - 62 - hop, 6, '#ffe03d', '255,220,64');
+    } else if (base.id === 'gojo') {
+      const hollow = !isInteractive && t >= 12.20 && t < 14.35;
+      const orbR = hollow ? 16 : 42;
+      const ox = Math.cos(t * (hollow ? 8 : 3)) * orbR, oy = Math.sin(t * (hollow ? 8 : 3)) * (orbR * 0.4);
+      if (hollow) {
+        // Solid unmistakable glowing Hollow Purple aura + ring!
+        const k = clamp(Math.sin(((t - 12.20) / 2.15) * Math.PI) * 1.35, 0.35, 1.0);
+        ctx.save(); ctx.globalCompositeOperation = 'screen';
+        bloomDot(x, y - 62 - floatY, 128, '195,88,255', 0.62 * k);
+        ctx.restore();
+        ctx.strokeStyle = `rgba(226,160,255,${(0.9 * k).toFixed(2)})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(x, y - 62 - floatY, 30, 0, Math.PI * 2); ctx.stroke();
+      }
+      drawSparkStar(x + ox, y - 68 - floatY + oy, hollow ? 10 : 7, '#7ef7ff', '96,238,255');
+      drawSparkStar(x - ox, y - 60 - floatY - oy, hollow ? 10 : 7, hollow ? '#e296ff' : '#ff5c78', hollow ? '208,100,255' : '255,92,120');
+    } else if (base.id === 'sasuke' && Math.sin(t * 10) > 0.45) {
+      drawSparkStar(x - 30, y - 46 - hop, 6, '#9cf8ff', '80,235,255');
+    } else if (base.id === 'tanjiro' && celebrate && Math.sin(t * 5) > 0.35) {
+      drawSparkStar(x + 28, y - 64 - hop, 6, '#8cf5ff', '72,224,255');
+    }
+
+    // Storyline emotes!
+    if (!isInteractive) {
+      if (base.id === 'naruto' && t >= 1.78 && t < 2.90) drawEmote(x, y - dh - 4, '♥', '#ff5ca8');
+      else if (base.id === 'luffy' && t >= 1.88 && t < 3.00) drawEmote(x, y - dh - 4, '!', '#ff4050');
+      else if (base.id === 'zoro' && t < 5.65) drawEmote(x, y - dh + 2, '?', '#2e88ff');
+      else if (base.id === 'zoro' && t >= 5.65 && t < 6.75) drawEmote(x, y - dh + 2, '!', '#ff4050');
+      else if (base.id === 'tanjiro' && t >= 8.20 && t < 9.65) drawEmote(x + 48, y - dh - 36, '♥', '#ff5ca8');
+      else if (base.id === 'charmander' && t >= 12.30 && t < 13.85) drawEmote(x, y - dh - 4 - hop, '!', '#ff4050');
+      else if (base.id === 'pochita' && t >= 12.45 && t < 14.30) drawEmote(x, y - dh - 14 - hop, '♥', '#ff5ca8');
+    }
+  }
+
+  // Full-res 1080p HD-2D additive lighting!
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  const pulse = 0.9 + 0.1 * Math.sin(t * 3.1);
+  bloomDot(0.191 * W, 0.411 * H, 110 * pulse, '255,148,54', 0.28);
+  bloomDot(0.382 * W, 0.369 * H, 110 * pulse, '255,148,54', 0.26);
+  bloomDot(0.260 * W, 0.410 * H, 185, '255,186,82', 0.22);
+  bloomDot(0.724 * W, 0.331 * H, 95,  '255,204,96', 0.24);
+  bloomDot(0.780 * W, 0.407 * H, 120, '255,196,88', 0.18);
+  bloomDot(0.892 * W, 0.422 * H, 95,  '255,196,88', 0.15);
+  bloomDot(0.419 * W, 0.155 * H, 110 * pulse, '255,232,120', 0.30);
+  bloomDot(0.694 * W, 0.684 * H, 108, '150,232,255', 0.16);
+  bloomDot(0.595 * W, 0.650 * H, 115, '96,232,255', 0.19);
+  bloomDot(0.860 * W, 0.655 * H, 130, '96,232,255', 0.19);
+  bloomDot(0.759 * W, 0.800 * H, 135 * pulse, '255,212,92', 0.32);
+  bloomDot(0.205 * W, 0.480 * H, 78 * pulse, '255,152,52', 0.26);
+  if (isInteractive || t >= 9.20) bloomDot(540, 180, transformed ? 210 : 150, transformed ? '255,165,52' : '150,185,245', transformed ? 0.22 : 0.14);
+  for (const fw of activeFw) {
+    if (fw.age < 0 || fw.age > 1.25) continue;
+    bloomDot(fw.bx, fw.by, 155 * fw.sc, FW_RGB[fw.tag] || FW_RGB.gold, (1 - fw.age / 1.25) * 0.30);
+  }
+  ctx.restore();
+
+  // Drifting coral-pink petals & sparkles
+  for (const p of PETALS) {
+    const px0 = ((p.x0 + p.vx * t + Math.sin(t * 1.8 + p.sw) * 26) % W + W) % W;
+    const py0 = ((p.y0 + p.vy * t) % H + H) % H;
+    ctx.fillStyle = p.col + '0.82)'; ctx.beginPath(); ctx.arc(px0, py0, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 4 Clean IG-Safe Pokémon Dialogue Beats (Skill-Learn -> 2026→2027 flip -> Framekind Labs!)
+  if (!isInteractive) {
+    if (t >= 1.90 && t <= 4.70) {
+      drawDialogueBox('NARUTO: Ichiraku ramen is', 'the best! LUFFY: Meat next!', 6 + (t - 1.90) * 28, t >= 3.85, null, t);
+    } else if (t >= 5.75 && t <= 8.95) {
+      drawDialogueBox('ZORO: I am definitely', 'not lost.', 6 + (t - 5.75) * 22, t >= 7.35, null, t);
+    } else if (t >= 9.45 && t < 12.50) {
+      const ch = t >= 10.85 ? { sel: (t >= 11.55 && t < 11.88) ? 1 : 0, confirmed: t >= 12.15 } : null;
+      drawDialogueBox('Learn new skill: Fearless', '2027 Arc?', 6 + (t - 9.45) * 32, false, ch, t);
+    } else if (t >= 14.40 && t < 18.50) {
+      drawDialogueBox('FRAMEKIND LABS: Another year,', 'another adventure! HNY 2027!', 6 + (t - 14.40) * 36, t >= 16.25, null, t);
+    }
+  } else if (interactiveState.activeNpc) {
+    const lines = NPC_LINES[interactiveState.activeNpc];
+    drawDialogueBox(lines[0], lines[1] || '', (performance.now() / 1000 - interactiveState.dlgStart) * 40, true, null, t);
+  } else {
+    ctx.fillStyle = OUT; ctx.fillRect(28, 28, 560, 56);
+    ctx.fillStyle = '#4c88d9'; ctx.fillRect(34, 34, 548, 44);
+    ctx.fillStyle = '#f8fbff'; ctx.fillRect(38, 38, 540, 36);
+    drawTextPx(ctx, 'CLICK / A TO TALK (17 CAST)', 56, 46, '#1a2038', null, 3);
+  }
+}
+
+async function boot() {
+  const A = window.__ASSETS;
+  IMGS.town_hi = await loadImg(A.town_hi);
+  for (const [id, uri] of Object.entries(A.sprites)) IMGS[id] = await loadImg(uri);
+  window.__renderAt = t => renderFrame(t, false);
+  window.__ready = true;
+  if (HEADLESS) { renderFrame(1.4, false); return; }
+
+  function resizeDisp() {
+    const sc = Math.max(0.25, Math.min(window.innerWidth / W, (window.innerHeight - 20) / H));
+    disp.style.width = `${Math.floor(W * sc)}px`; disp.style.height = `${Math.floor(H * sc)}px`;
+  }
+  resizeDisp(); window.addEventListener('resize', resizeDisp);
+  interactiveState = {
+    mode: 'walk', cutStart: 0, celebrate: true, extraFw: [], activeNpc: null, dlgStart: 0,
+    player: { x: 0.512 * W, y: 0.495 * H, flip: false, moving: false }, keys: {},
+  };
+  let ac = null, soundOn = false;
+  function beep(f, d = 0.06) {
+    if (!soundOn) return;
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+  }
+  function talkTo(id) { interactiveState.activeNpc = id; interactiveState.dlgStart = performance.now() / 1000; beep(820, 0.07); }
+  function tryInteract() {
+    if (interactiveState.mode === 'cutscene') { interactiveState.mode = 'walk'; return; }
+    if (interactiveState.activeNpc) { interactiveState.activeNpc = null; beep(620, 0.05); return; }
+    const p = interactiveState.player; let best = null, bd = 135;
+    for (const c of CAST) { if (c.id === 'red') continue; const d = Math.hypot(p.x - c.x * W, p.y - c.y * H); if (d < bd) { bd = d; best = c.id; } }
+    if (!best && Math.hypot(p.x - 0.260 * W, p.y - 0.765 * H) < 170) best = 'magikarp';
+    if (best) talkTo(best);
+  }
+  disp.addEventListener('click', e => {
+    const r = disp.getBoundingClientRect(), mx = ((e.clientX - r.left) / r.width) * W, my = ((e.clientY - r.top) / r.height) * H;
+    if (interactiveState.activeNpc) { interactiveState.activeNpc = null; return; }
+    let best = null, bd = 95;
+    for (const c of CAST) { if (c.id === 'red') continue; const d = Math.hypot(mx - c.x * W, my - (c.y * H - 40)); if (d < bd) { bd = d; best = c.id; } }
+    if (!best && Math.hypot(mx - 0.260 * W, my - 0.765 * H) < 90) best = 'magikarp';
+    if (best) talkTo(best);
+  });
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(); interactiveState.keys[k] = true;
+    if (k === ' ' || k === 'enter' || k === 'e') { e.preventDefault(); tryInteract(); }
+  });
+  window.addEventListener('keyup', e => { interactiveState.keys[e.key.toLowerCase()] = false; });
+  document.querySelectorAll('#dpad button').forEach(btn => {
+    const map = { up: 'arrowup', down: 'arrowdown', left: 'arrowleft', right: 'arrowright' };
+    btn.addEventListener('pointerdown', e => { e.preventDefault(); interactiveState.keys[map[btn.dataset.dir]] = true; });
+    btn.addEventListener('pointerup', () => { interactiveState.keys[map[btn.dataset.dir]] = false; });
+    btn.addEventListener('pointerleave', () => { interactiveState.keys[map[btn.dataset.dir]] = false; });
+  });
+  document.getElementById('abtn').addEventListener('click', tryInteract);
+  document.getElementById('btnFw').addEventListener('click', () => {
+    const now = performance.now() / 1000, tags = ['gold', 'emerald', 'cyan', 'purple', 'red', 'pink'];
+    for (let i = 0; i < 3; i++) interactiveState.extraFw.push([now + i * 0.2, now + 0.55 + i * 0.2, 180 + Math.random() * 720, 70 + Math.random() * 85, tags[(Math.random() * 6) | 0], 1.15]);
+    beep(540, 0.12);
+  });
+  document.getElementById('btnAudio').addEventListener('click', e => { soundOn = !soundOn; e.target.textContent = soundOn ? 'Sound: On' : 'Sound: Off'; });
+  document.getElementById('btnReplay').addEventListener('click', () => { interactiveState.mode = 'cutscene'; interactiveState.cutStart = performance.now() / 1000; interactiveState.activeNpc = null; });
+
+  let lastT = performance.now() / 1000;
+  function loop() {
+    const now = performance.now() / 1000, dt = Math.min(0.05, now - lastT); lastT = now;
+    if (interactiveState.mode === 'cutscene') {
+      const ct = now - interactiveState.cutStart;
+      if (ct > 21.2) interactiveState.mode = 'walk';
+      else { renderFrame(ct, false); requestAnimationFrame(loop); return; }
+    }
+    if (!interactiveState.activeNpc) {
+      let dx = 0, dy = 0, ks = interactiveState.keys;
+      if (ks.arrowleft || ks.a) dx--; if (ks.arrowright || ks.d) dx++;
+      if (ks.arrowup || ks.w) dy--; if (ks.arrowdown || ks.s) dy++;
+      const p = interactiveState.player; p.moving = dx !== 0 || dy !== 0;
+      if (p.moving) {
+        const len = Math.hypot(dx, dy);
+        p.x = clamp(p.x + (dx / len) * 260 * dt, 90, W - 90);
+        p.y = clamp(p.y + (dy / len) * 260 * dt, 420, 1520);
+        if (dx !== 0) p.flip = dx > 0;
+      }
+    } else interactiveState.player.moving = false;
+    renderFrame(now, true);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+boot().catch(err => console.error(err));
+})();
+</script>
+</body>
+</html>
